@@ -37,16 +37,18 @@ protected:
     void OnContentsChanged() override;
 
 private:
+    // One document per item, it's rebuilt when the selection changes, so that its videos keep playing
     struct Item
     {
-        litehtml::document::ptr normal;
-        litehtml::document::ptr selected;
+        litehtml::document::ptr document;
+        bool isSelected{false};
     };
 
     // QSPLiteHost
     void OnLinkClicked([[maybe_unused]] const wxString &href) override {}
     void OnCursorChanged([[maybe_unused]] bool isLink) override {}
     [[nodiscard]] litehtml::position GetViewport() const override;
+    [[nodiscard]] wxWindow &GetHostWindow() override { return *this; }
 
     [[nodiscard]] double GetScale() const { return QSPLiteContainer::GetScale(*this); }
     [[nodiscard]] float GetLayoutWidth() const;

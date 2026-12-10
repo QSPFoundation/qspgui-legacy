@@ -67,9 +67,12 @@ litehtml::document *QSPLiteListBox::GetDocument(const size_t n, const bool isSel
     if (n >= GetDescs().GetCount()) return nullptr;
     if (m_items.size() != GetDescs().GetCount()) m_items.assign(GetDescs().GetCount(), Item());
 
-    litehtml::document::ptr &document = isSelected ? m_items[n].selected : m_items[n].normal;
+    Item &item = m_items[n];
+    litehtml::document::ptr &document = item.document;
+    if (document && item.isSelected != isSelected) document.reset();
     if (!document)
     {
+        item.isSelected = isSelected;
         const wxColour color = isSelected ? wxSystemSettings::GetColour(wxSYS_COLOUR_HIGHLIGHTTEXT) : GetForegroundColour();
         const wxString style = wxString::Format(
             "body{margin:0;color:#%s}"
@@ -80,7 +83,7 @@ litehtml::document *QSPLiteListBox::GetDocument(const size_t n, const bool isSel
             QSPTools::GetHexColor(color), QSPTools::GetHexColor(isSelected ? color : m_linkColor));
         const wxString html = "<table cellspacing=\"4\" cellpadding=\"0\"><tr>" + GetItemCells(n, true) + "</tr></table>";
         document = litehtml::document::createFromString(
-            html.utf8_string(), &m_container, std::string(litehtml::master_css) + style.utf8_string());
+            html.utf8_string(), &m_container, QSPLiteContainer::GetMasterCss() + style.utf8_string());
         document->render(GetLayoutWidth());
     }
     return document.get();
@@ -88,7 +91,7 @@ litehtml::document *QSPLiteListBox::GetDocument(const size_t n, const bool isSel
 
 wxCoord QSPLiteListBox::OnMeasureItem(const size_t n) const
 {
-    const litehtml::document *document = GetDocument(n, false);
+    const litehtml::document *document = GetDocument(n, IsSelected(n));
     if (!document) return 1;
     return std::max(static_cast<wxCoord>(std::ceil(static_cast<float>(document->height()) * GetScale())), 1);
 }

@@ -17,6 +17,9 @@
 
 #include "lite_container.h"
 #include "../comtools.h"
+#if QSP_VIDEO
+    #include "lite_video.h"
+#endif
 #include <wx/filesys.h>
 #include <wx/wfstream.h>
 #include <wx/mstream.h>
@@ -156,6 +159,11 @@ double QSPLiteContainer::GetFontSizeInPixels(wxWindow &window, const wxFont &fon
     return probeHeight > 0 ? probeSize * height / probeHeight : 16.0;
 }
 
+std::string QSPLiteContainer::GetMasterCss()
+{
+    return std::string(litehtml::master_css) + "video{display:inline-block}";
+}
+
 void QSPLiteContainer::SetDefaultFont(const wxString &faceName, const double sizeInPixels)
 {
     m_defaultFaceName = faceName;
@@ -185,12 +193,38 @@ bool QSPLiteContainer::AdvanceAnimations()
         if (image.nextFrameTime <= now) image.nextFrameTime = now + image.animation->GetDelay();
         if (steps > 0) image.bitmap = wxBitmap(image.animation->GetFrame());
     }
+#if QSP_VIDEO
+    m_videos.erase(std::remove_if(m_videos.begin(), m_videos.end(), [](const auto &video) { return video.expired(); }),
+                   m_videos.end());
+    for (const auto &item : m_videos)
+    {
+        if (const auto video = item.lock(); video && video->Update()) isChanged = true;
+    }
+#endif
     return isChanged;
 }
 
 bool QSPLiteContainer::HasAnimations() const
 {
+#if QSP_VIDEO
+    if (std::any_of(m_videos.begin(), m_videos.end(), [](const auto &item) {
+            const auto video = item.lock();
+            return video && video->IsPlaying();
+        }))
+        return true;
+#endif
     return std::any_of(m_images.begin(), m_images.end(), [](const auto &item) { return item.second.animation != nullptr; });
+}
+
+void QSPLiteContainer::DrawBitmap(const litehtml::uint_ptr hdc, const litehtml::position &pos, const wxBitmap &bitmap) const
+{
+    wxGraphicsContext *gc = ToContext(hdc);
+    if (!gc) return;
+    gc->PushState();
+    ApplyClip(gc, nullptr);
+    gc->SetInterpolationQuality(wxINTERPOLATION_GOOD);
+    gc->DrawBitmap(bitmap, Px(pos.x), Px(pos.y), Px(pos.width), Px(pos.height));
+    gc->PopState();
 }
 
 wxGraphicsContext *QSPLiteContainer::GetMeasuringContext()
@@ -753,6 +787,24 @@ litehtml::element::ptr QSPLiteContainer::create_element([[maybe_unused]] const c
                                                         [[maybe_unused]] const litehtml::string_map &attributes,
                                                         [[maybe_unused]] const std::shared_ptr<litehtml::document> &doc)
 {
+#if QSP_VIDEO
+    if (strcmp(tag_name, "video") == 0)
+    {
+        wxString path;
+        if (const auto src = attributes.find("src"); src != attributes.end())
+        {
+            path = ResolveFile(src->second);
+            if (!wxFileExists(path)) path.clear();
+        }
+        QSPVideo::PlayerKey key{&m_host.GetHostWindow(), path, attributes.count("autoplay") > 0,
+                                attributes.count("loop") > 0};
+        std::unique_ptr<VideoPlayer> player = QSPVideo::GetPlayer(key);
+        if (player) player->SetMuted(attributes.count("muted") > 0);
+        auto video = std::make_shared<QSPLiteVideo>(doc, *this, std::move(key), std::move(player));
+        m_videos.push_back(video);
+        return video;
+    }
+#endif
     return nullptr;
 }
 

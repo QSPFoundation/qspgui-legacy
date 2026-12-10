@@ -147,8 +147,10 @@ void QSPLiteView::RefreshUI()
         PAGE_MARGIN, QSPTools::GetHexColor(GetForegroundColour()), QSPTools::GetHexColor(m_linkColor));
     const wxString body = QSPTools::HtmlizeWhitespaces(m_toUseHtml ? m_text : QSPTools::ProceedAsPlain(m_text), true);
 
-    m_document = litehtml::document::createFromString(
-        body.utf8_string(), &m_container, std::string(litehtml::master_css) + style.utf8_string());
+    // The players of the old page go to the pool, so that the new page can pick them up
+    m_document.reset();
+    m_document = litehtml::document::createFromString(body.utf8_string(), &m_container,
+                                                      QSPLiteContainer::GetMasterCss() + style.utf8_string());
     m_layoutWidth = -1;
     LayoutDocument();
     UpdateAnimationTimer();
@@ -291,7 +293,10 @@ void QSPLiteView::UpdateAnimationTimer()
 
 void QSPLiteView::OnAnimationTimer([[maybe_unused]] wxTimerEvent &event)
 {
-    if (m_container.AdvanceAnimations()) Refresh();
+    if (!m_container.HasAnimations())
+        m_animationTimer.Stop();
+    else if (m_container.AdvanceAnimations())
+        Refresh();
 }
 
 void QSPLiteView::OnPaint([[maybe_unused]] wxPaintEvent &event)

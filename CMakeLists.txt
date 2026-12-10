@@ -188,6 +188,9 @@ if (QSP_LITEHTML)
 			qspgui-legacy/lite/lite_listbox.cpp
 			qspgui-legacy/lite/lite_view.cpp
 	)
+	if (QSP_VIDEO)
+		list(APPEND QSPGUI_LEGACY_SOURCES qspgui-legacy/lite/lite_video.cpp)
+	endif()
 endif()
 if (QSP_VIDEO)
 	list(APPEND QSPGUI_LEGACY_SOURCES

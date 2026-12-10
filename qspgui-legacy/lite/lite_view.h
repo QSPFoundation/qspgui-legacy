@@ -55,6 +55,7 @@ private:
     void OnLinkClicked(const wxString &href) override;
     void OnCursorChanged(bool isLink) override;
     [[nodiscard]] litehtml::position GetViewport() const override;
+    [[nodiscard]] wxWindow &GetHostWindow() override { return *this; }
 
     [[nodiscard]] double GetScale() const;
     [[nodiscard]] wxPoint ToDocument(const wxPoint &pos) const;

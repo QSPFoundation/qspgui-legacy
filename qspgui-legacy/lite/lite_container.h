@@ -36,7 +36,10 @@ public:
     virtual void OnLinkClicked(const wxString &href) = 0;
     virtual void OnCursorChanged(bool isLink) = 0;
     [[nodiscard]] virtual litehtml::position GetViewport() const = 0;
+    [[nodiscard]] virtual wxWindow &GetHostWindow() = 0;
 };
+
+class QSPLiteVideo;
 
 class QSPLiteContainer : public litehtml::document_container
 {
@@ -47,12 +50,16 @@ public:
     [[nodiscard]] static wxGraphicsRenderer *GetRenderer();
     [[nodiscard]] static double GetScale(const wxWindow &window);
     [[nodiscard]] static double GetFontSizeInPixels(wxWindow &window, const wxFont &font, double scale);
+    [[nodiscard]] static std::string GetMasterCss();
+
+    [[nodiscard]] double GetScale() const { return GetScale(m_host.GetHostWindow()); }
 
     void SetPathProvider(PathProvider *provider) { m_pathProvider = provider; }
     void SetDefaultFont(const wxString &faceName, double sizeInPixels);
     void ClearImages();
     bool AdvanceAnimations();
     [[nodiscard]] bool HasAnimations() const;
+    void DrawBitmap(litehtml::uint_ptr hdc, const litehtml::position &pos, const wxBitmap &bitmap) const;
 
     litehtml::uint_ptr create_font(const litehtml::font_description &descr, const litehtml::document *doc,
                                    litehtml::font_metrics *fm) override;
@@ -132,4 +139,7 @@ private:
     std::unordered_map<std::string, Image> m_images;
     wxString m_imagesGamePath; // the images are relative to it
     std::vector<std::pair<litehtml::position, litehtml::border_radiuses>> m_clips;
+#if QSP_VIDEO
+    std::vector<std::weak_ptr<QSPLiteVideo>> m_videos;
+#endif
 };
