@@ -15,88 +15,20 @@
 * Foundation, Inc., 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.
 */
 
-#include "html_video.h"
-#include "video_player.h"
-#include <wx/app.h>
+#include "video_pool.h"
 #include <wx/filefn.h>
 #include <wx/filesys.h>
-#include <wx/log.h>
 #include <wx/timer.h>
 #include <wx/dc.h>
 #include <wx/html/htmlcell.h>
 #include <wx/html/htmlwin.h>
 #include <wx/html/m_templ.h>
 #include <algorithm>
-#include <map>
-#include <tuple>
 
 namespace
 {
     constexpr int UPDATE_INTERVAL = 10; // ms
     constexpr int MAX_CELL_SIZE = 8192;
-
-    // The page is rebuilt from scratch on every text update. Players of the destroyed cells
-    // wait here until the next idle time, so that the same video on the new page keeps playing.
-    class PlayerPool
-    {
-    public:
-        struct Key
-        {
-            const wxWindow *window;
-            wxString path;
-            bool toPlay;
-            bool toLoop;
-
-            bool operator<(const Key &other) const
-            {
-                return std::tie(window, path, toPlay, toLoop) < std::tie(other.window, other.path, other.toPlay, other.toLoop);
-            }
-        };
-
-        std::unique_ptr<VideoPlayer> Acquire(const Key &key)
-        {
-            const auto it = m_released.find(key);
-            if (it == m_released.end()) return nullptr;
-            std::unique_ptr<VideoPlayer> player = std::move(it->second);
-            m_released.erase(it);
-            return player;
-        }
-
-        void Release(const Key &key, std::unique_ptr<VideoPlayer> player)
-        {
-            m_released.emplace(key, std::move(player));
-            if (!m_isPurgeScheduled && wxTheApp)
-            {
-                m_isPurgeScheduled = true;
-                wxTheApp->CallAfter([this] { Purge(); });
-            }
-        }
-
-        void Purge()
-        {
-            m_isPurgeScheduled = false;
-            m_released.clear();
-        }
-
-        // Pages are rebuilt often, so don't try to open the same broken file over and over
-        [[nodiscard]] bool HasFailed(const wxString &path) const
-        {
-            const auto it = m_failed.find(path);
-            return it != m_failed.end() && it->second == wxFileModificationTime(path);
-        }
-
-        void SetFailed(const wxString &path)
-        {
-            m_failed[path] = wxFileModificationTime(path);
-        }
-
-    private:
-        std::multimap<Key, std::unique_ptr<VideoPlayer>> m_released;
-        std::map<wxString, time_t> m_failed;
-        bool m_isPurgeScheduled{false};
-    };
-
-    PlayerPool pool;
 
     class QSPVideoCell;
 
@@ -113,7 +45,7 @@ namespace
     class QSPVideoCell : public wxHtmlCell
     {
     public:
-        QSPVideoCell(wxHtmlWindowInterface *windowIface, PlayerPool::Key key, std::unique_ptr<VideoPlayer> player,
+        QSPVideoCell(wxHtmlWindowInterface *windowIface, QSPVideo::PlayerKey key, std::unique_ptr<VideoPlayer> player,
             int width, bool isWidthPercent, int height, double scale, int align) :
             m_windowIface(windowIface), m_key(std::move(key)), m_player(std::move(player)), m_timer(this),
             m_width(width), m_isWidthPercent(isWidthPercent), m_height(height), m_scale(scale), m_align(align)
@@ -130,7 +62,7 @@ namespace
         ~QSPVideoCell() override
         {
             m_timer.Stop();
-            if (m_player) pool.Release(m_key, std::move(m_player));
+            QSPVideo::ReleasePlayer(m_key, std::move(m_player));
         }
 
         void Layout(int w) override
@@ -214,7 +146,7 @@ namespace
 
     private:
         wxHtmlWindowInterface *m_windowIface;
-        PlayerPool::Key m_key;
+        QSPVideo::PlayerKey m_key;
         std::unique_ptr<VideoPlayer> m_player;
         QSPVideoTimer m_timer;
         int m_width;
@@ -280,23 +212,9 @@ TAG_HANDLER_BEGIN(VIDEO, "VIDEO")
         }
 
         const wxString path = ResolveVideoPath(windowIface, src);
-        PlayerPool::Key key{windowIface->GetHTMLWindow(), path, tag.HasParam("AUTOPLAY"), tag.HasParam("LOOP")};
-        std::unique_ptr<VideoPlayer> player;
-        if (!path.IsEmpty())
-        {
-            player = pool.Acquire(key);
-            if (!player && !pool.HasFailed(path))
-            {
-                wxString error;
-                player = VideoPlayer::Create(path, key.toPlay, key.toLoop, error);
-                if (!player)
-                {
-                    pool.SetFailed(path);
-                    wxLogDebug("Can't play \"%s\": %s", path, error);
-                }
-            }
-            if (player) player->SetMuted(tag.HasParam("MUTED"));
-        }
+        QSPVideo::PlayerKey key{windowIface->GetHTMLWindow(), path, tag.HasParam("AUTOPLAY"), tag.HasParam("LOOP")};
+        std::unique_ptr<VideoPlayer> player = QSPVideo::GetPlayer(key);
+        if (player) player->SetMuted(tag.HasParam("MUTED"));
 
         auto *cell = new QSPVideoCell(windowIface, std::move(key), std::move(player),
             width, isWidthPercent, height, m_WParser->GetPixelScale(), align);
@@ -310,13 +228,3 @@ TAG_HANDLER_END(VIDEO)
 TAGS_MODULE_BEGIN(QSPVideo)
     TAGS_MODULE_ADD(VIDEO)
 TAGS_MODULE_END(QSPVideo)
-
-void QSPVideo::SetOverallVolume(const float volume)
-{
-    VideoPlayer::SetOverallVolume(volume);
-}
-
-void QSPVideo::ReleasePlayers()
-{
-    pool.Purge();
-}

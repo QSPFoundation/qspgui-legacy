@@ -18,7 +18,7 @@
 #include "callbacks_gui.h"
 #include "comtools.h"
 #if QSP_VIDEO
-    #include "video/html_video.h"
+    #include "video/video_pool.h"
 #endif
 #include <vector>
 #include <algorithm>

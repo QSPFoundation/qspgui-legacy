@@ -17,11 +17,24 @@
 
 #pragma once
 
-// The <video> tag of wxHTML registers itself, these are the global controls
+#include "video_player.h"
+#include <wx/string.h>
+#include <memory>
 
 namespace QSPVideo
 {
+    struct PlayerKey
+    {
+        const void *owner;
+        wxString path;
+        bool toPlay;
+        bool toLoop;
+
+        bool operator<(const PlayerKey &other) const;
+    };
+
+    std::unique_ptr<VideoPlayer> GetPlayer(const PlayerKey &key);
+    void ReleasePlayer(const PlayerKey &key, std::unique_ptr<VideoPlayer> player);
     void SetOverallVolume(float volume);
-    // Must be called before the sound engine goes away
     void ReleasePlayers();
 }

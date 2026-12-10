@@ -192,6 +192,7 @@ endif()
 if (QSP_VIDEO)
 	list(APPEND QSPGUI_LEGACY_SOURCES
 		qspgui-legacy/video/html_video.cpp
+		qspgui-legacy/video/video_pool.cpp
 		qspgui-legacy/video/video_decoder.cpp
 		qspgui-legacy/video/video_player.cpp
 		qspgui-legacy/video/webm_decoder.cpp
