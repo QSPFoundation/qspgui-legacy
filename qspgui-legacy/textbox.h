@@ -20,27 +20,41 @@
 #include <wx/wx.h>
 #include <wx/fontmap.h>
 #include <wx/html/htmlwin.h>
-#include "pathprovider.h"
+#include "htmlview.h"
 
-class QSPTextBox : public wxHtmlWindow
+class QSPTextBox : public wxHtmlWindow, public QSPHtmlView
 {
 public:
     QSPTextBox(wxWindow *parent, wxWindowID id);
 
-    void RefreshUI();
-    void LoadBackImage(const wxString& imagePath);
-    void SetPathProvider(PathProvider *provider) { m_pathProvider = provider; }
+    [[nodiscard]] wxWindow *GetWindow() override { return this; }
+    [[nodiscard]] const wxWindow *GetWindow() const override { return this; }
 
-    void SetIsHtml(bool isHtml);
-    void SetText(const wxString& text, bool toScroll = false);
-    void SetTextFont(const wxFont& font);
+    void RefreshUI() override;
+    void LoadBackImage(const wxString& imagePath) override;
+    [[nodiscard]] wxString GetBackImagePath() const override { return m_imagePath; }
+    void SetPathProvider(PathProvider *provider) override { m_pathProvider = provider; }
 
-    [[nodiscard]] wxFont GetTextFont() const { return m_font; }
-    [[nodiscard]] wxString GetText() const { return m_text; }
+    void SetIsHtml(bool isHtml) override;
+    [[nodiscard]] bool IsHtml() const override { return m_toUseHtml; }
+    void SetText(const wxString& text, bool toScroll = false) override;
+    void SetTextFont(const wxFont& font) override;
 
-    void SetLinkColor(const wxColour& clr);
-    [[nodiscard]] const wxColour& GetLinkColor() const { return m_linkColor; }
+    [[nodiscard]] wxFont GetTextFont() const override { return m_font; }
+    [[nodiscard]] wxString GetText() const override { return m_text; }
+
+    void SetLinkColor(const wxColour& clr) override;
+    [[nodiscard]] const wxColour& GetLinkColor() const override { return m_linkColor; }
+    void ScrollToAnchor(const wxString& anchor) override { LoadPage(anchor); }
+    [[nodiscard]] wxSize GetContentSize() const override
+    {
+        const wxHtmlContainerCell *cell = GetInternalRepresentation();
+        return cell ? wxSize(cell->GetWidth(), cell->GetHeight()) : wxSize();
+    }
     void SetBackgroundImage(const wxBitmap& bmpBg);
+
+    bool SetBackgroundColour(const wxColour& colour) override;
+    [[nodiscard]] wxColour GetBackColor() const override;
 
     void ScrollWindow(int dx, int dy, const wxRect *rect = nullptr) override;
 
@@ -61,6 +75,8 @@ private:
     wxString m_imagePath{};
     wxFont m_font{*wxNORMAL_FONT};
     wxColour m_linkColor{0, 0, 0xFF};
+    wxColour m_backColor;
+    bool m_isSettingPage{false};
     wxString m_text{};
     wxBitmap m_bmpBg{};
     wxBitmap m_bmpRealBg{};

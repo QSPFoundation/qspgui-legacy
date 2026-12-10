@@ -33,6 +33,12 @@ QSPVersionInfoValues QSPCallbacks::m_versionInfo;
 
 namespace
 {
+    [[nodiscard]] bool IsHtmlNow()
+    {
+        int numVal;
+        return qspGetVar(QSP_FMT("USEHTML"), &numVal) && numVal;
+    }
+
     template <typename CallBack, auto Func, auto Fallback>
     struct CallBackThunk;
 
@@ -171,7 +177,7 @@ void QSPCallbacks::RefreshInt(const QSP_BOOL isRedraw)
         }
         m_frame->GetActions()->EndItems();
     }
-    m_frame->GetActions()->SetSelection(QSPGetSelActionIndex());
+    m_frame->GetActions()->SelectItem(QSPGetSelActionIndex());
 
     m_frame->GetObjects()->SetIsHtml(m_isHtml);
     if (QSPIsObjectsChanged())
@@ -186,7 +192,7 @@ void QSPCallbacks::RefreshInt(const QSP_BOOL isRedraw)
         }
         m_frame->GetObjects()->EndItems();
     }
-    m_frame->GetObjects()->SetSelection(QSPGetSelObjectIndex());
+    m_frame->GetObjects()->SelectItem(QSPGetSelObjectIndex());
 
     if (qspGetStr(QSP_FMT("BACKIMAGE"), &strVal) && !qspIsEmpty(strVal))
         m_frame->GetDesc()->LoadBackImage(qspToWxString(strVal));
@@ -320,13 +326,14 @@ void QSPCallbacks::Msg(const QSP_CHAR *str)
 
     QSPMsgDlg dialog(m_frame,
                      wxID_ANY,
-                     m_frame->GetDesc()->GetBackgroundColour(),
-                     m_frame->GetDesc()->GetForegroundColour(),
+                     m_frame->GetDesc()->GetBackColor(),
+                     m_frame->GetDesc()->GetFontColor(),
                      m_frame->GetDesc()->GetTextFont(),
                      _("Info"),
                      qspToWxString(str),
-                     m_isHtml,
-                     m_frame
+                     IsHtmlNow(),
+                     m_frame,
+                     m_frame->GetRenderer(RenderPane::Dialogs)
     );
     m_frame->EnableControls(false);
     dialog.ShowModal();
@@ -355,13 +362,14 @@ void QSPCallbacks::Input(const QSP_CHAR *text, QSP_CHAR *buffer, const int maxLe
 
     QSPInputDlg dialog(m_frame,
                        wxID_ANY,
-                       m_frame->GetDesc()->GetBackgroundColour(),
-                       m_frame->GetDesc()->GetForegroundColour(),
+                       m_frame->GetDesc()->GetBackColor(),
+                       m_frame->GetDesc()->GetFontColor(),
                        m_frame->GetDesc()->GetTextFont(),
                        _("Input data"),
                        qspToWxString(text),
-                       m_isHtml,
-                       m_frame
+                       IsHtmlNow(),
+                       m_frame,
+                       m_frame->GetRenderer(RenderPane::Dialogs)
     );
     m_frame->EnableControls(false);
     dialog.ShowModal();

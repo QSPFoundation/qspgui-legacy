@@ -18,6 +18,7 @@
 #include "frame.h"
 #include "comtools.h"
 #include "callbacks_gui.h"
+#include "renderdlg.h"
 #include <wx/wupdlock.h>
 #include <wx/weakref.h>
 #include <algorithm>
@@ -96,6 +97,7 @@ QSPFrame::QSPFrame(const wxString &configPath, QSPTranslationHelper *transHelper
     Bind(wxEVT_MENU, &QSPFrame::OnSelectLinkColor, this, ID_SELECTLINKCOLOR);
     Bind(wxEVT_MENU, &QSPFrame::OnCheckUpdatesOnStartup, this, ID_CHECKUPDATESONSTARTUP);
     Bind(wxEVT_MENU, &QSPFrame::OnSelectLang, this, ID_SELECTLANG);
+    Bind(wxEVT_MENU, &QSPFrame::OnSelectRenderer, this, ID_SELECTRENDERER);
     Bind(wxEVT_MENU, &QSPFrame::OnToggleWinMode, this, ID_TOGGLEWINMODE);
     Bind(wxEVT_MENU, &QSPFrame::OnToggleObjs, this, ID_TOGGLEOBJS);
     Bind(wxEVT_MENU, &QSPFrame::OnToggleActs, this, ID_TOGGLEACTS);
@@ -122,6 +124,7 @@ QSPFrame::QSPFrame(const wxString &configPath, QSPTranslationHelper *transHelper
     Bind(wxEVT_ENTER, &QSPFrame::OnInputTextEnter, this, ID_INPUT);
     Bind(wxEVT_CHAR_HOOK, &QSPFrame::OnKeyDown, this);
     Bind(wxEVT_KEY_UP, &QSPFrame::OnKey, this);
+    Bind(wxEVT_CHILD_FOCUS, &QSPFrame::OnChildFocus, this);
     Bind(wxEVT_MOUSEWHEEL, &QSPFrame::OnWheel, this);
     Bind(wxEVT_LEFT_DOWN, &QSPFrame::OnMouseClick, this);
     Bind(wxEVT_AUI_PANE_CLOSE, &QSPFrame::OnPaneClose, this);
@@ -196,6 +199,7 @@ QSPFrame::QSPFrame(const wxString &configPath, QSPTranslationHelper *transHelper
     settingsWinModeItem->SetBitmap(wxBitmap(windowmode_xpm));
     m_settingsMenu->Append(settingsWinModeItem);
     m_settingsMenu->AppendSeparator();
+    m_settingsMenu->Append(ID_SELECTRENDERER, "-");
     m_settingsMenu->Append(ID_SELECTLANG, "-");
 
     auto *helpMenu = new wxMenu;
@@ -221,27 +225,27 @@ QSPFrame::QSPFrame(const wxString &configPath, QSPTranslationHelper *transHelper
         .BestSize(FromDIP(wxSize{150, 150}))
         .Top().MaximizeButton().Hide()
     );
-    m_desc = new QSPTextBox(this, ID_MAINDESC);
-    m_manager->AddPane(m_desc, wxAuiPaneInfo().Name("desc").CenterPane());
-    m_objects = new QSPListBox(this, ID_OBJECTS);
+    m_desc = CreateHtmlView(this, ID_MAINDESC, RENDERER_WXHTML);
+    m_manager->AddPane(m_desc->GetWindow(), wxAuiPaneInfo().Name("desc").CenterPane());
+    m_objects = CreateListView(this, ID_OBJECTS, ListBoxType::Normal, RENDERER_WXHTML);
     m_manager->AddPane(
-        m_objects,
+        m_objects->GetWindow(),
         wxAuiPaneInfo().Name("objs")
         .MinSize(FromDIP(wxSize{50, 50}))
         .BestSize(FromDIP(wxSize{100, 100}))
         .Right().MaximizeButton()
     );
-    m_actions = new QSPListBox(this, ID_ACTIONS, ListBoxType::Extended);
+    m_actions = CreateListView(this, ID_ACTIONS, ListBoxType::Extended, RENDERER_WXHTML);
     m_manager->AddPane(
-        m_actions,
+        m_actions->GetWindow(),
         wxAuiPaneInfo().Name("acts")
         .MinSize(FromDIP(wxSize{50, 50}))
         .BestSize(FromDIP(wxSize{100, 100}))
         .Bottom().MaximizeButton()
     );
-    m_vars = new QSPTextBox(this, ID_VARSDESC);
+    m_vars = CreateHtmlView(this, ID_VARSDESC, RENDERER_WXHTML);
     m_manager->AddPane(
-        m_vars,
+        m_vars->GetWindow(),
         wxAuiPaneInfo().Name("vars")
         .MinSize(FromDIP(wxSize{50, 50}))
         .BestSize(FromDIP(wxSize{100, 100}))
@@ -261,7 +265,7 @@ QSPFrame::QSPFrame(const wxString &configPath, QSPTranslationHelper *transHelper
     m_actions->SetPathProvider(this);
     m_vars->SetPathProvider(this);
 
-    for (wxWindow *pane : std::initializer_list<wxWindow *>{m_desc, m_vars, m_objects, m_actions, m_imgView})
+    for (wxWindow *pane : std::initializer_list<wxWindow *>{m_desc->GetWindow(), m_vars->GetWindow(), m_objects->GetWindow(), m_actions->GetWindow(), m_imgView})
         BindMouseClick(pane);
 
     m_savedGamePath.Clear();
@@ -302,6 +306,9 @@ void QSPFrame::SaveSettings()
     cfg.Write("General/Panels", m_manager->SavePerspective());
     cfg.Write("General/CheckUpdates", m_toCheckUpdates);
     m_transHelper->Save(cfg, "General/Language");
+    for (size_t pane = 0; pane < RENDER_PANES; ++pane)
+        cfg.Write(wxString("Render/") + RENDER_PANE_KEYS[pane], m_renderers[pane]);
+    cfg.Write("Render/SmoothBackImage", m_toSmoothBackImage);
     GetPosition(&x, &y);
     GetClientSize(&w, &h);
     cfg.Write("Pos/Left", x);
@@ -346,6 +353,14 @@ void QSPFrame::LoadSettings()
     cfg.Read(wxT("General/Panels"), &panels);
     cfg.Read(wxT("General/CheckUpdates"), &m_toCheckUpdates, true);
     m_transHelper->Load(cfg, wxT("General/Language"));
+    cfg.Read("Render/SmoothBackImage", &m_toSmoothBackImage, true);
+    for (size_t pane = 0; pane < RENDER_PANES; ++pane)
+    {
+        wxString renderer;
+        cfg.Read(wxString("Render/") + RENDER_PANE_KEYS[pane], &renderer, RENDERER_WXHTML);
+        SetRenderer(static_cast<RenderPane>(pane), renderer);
+    }
+    m_desc->SetBackImageSmoothing(m_toSmoothBackImage);
 
     SetOverallVolume(m_volume);
     ApplyBackColor(m_backColor);
@@ -398,8 +413,8 @@ void QSPFrame::EnableControls(bool status, bool isExtended)
     m_settingsMenu->Enable(ID_TOGGLEACTS, status);
     m_settingsMenu->Enable(ID_TOGGLEDESC, status);
     m_settingsMenu->Enable(ID_TOGGLEINPUT, status);
-    m_objects->Enable(status);
-    m_actions->Enable(status);
+    m_objects->GetWindow()->Enable(status);
+    m_actions->GetWindow()->Enable(status);
     m_input->SetEditable(status);
     m_toProcessEvents = status;
     m_keyPressedWhileDisabled = false;
@@ -458,7 +473,7 @@ void QSPFrame::ApplyParams()
 
     if (
         const wxColour setBackColor = qspGetVar(QSP_FMT("BCOLOR"), &numVal) && numVal ? wxColour(numVal) : m_backColor;
-        setBackColor != m_desc->GetBackgroundColour()
+        setBackColor != m_desc->GetBackColor()
     )
     {
         if (ApplyBackColor(setBackColor)) toRefreshUI = true;
@@ -466,7 +481,7 @@ void QSPFrame::ApplyParams()
 
     if (
         const wxColour setFontColor = qspGetVar(QSP_FMT("FCOLOR"), &numVal) && numVal ? wxColour(numVal): m_fontColor;
-        setFontColor != m_desc->GetForegroundColour())
+        setFontColor != m_desc->GetFontColor())
     {
         if (ApplyFontColor(setFontColor)) toRefreshUI = true;
     }
@@ -613,8 +628,8 @@ void QSPFrame::ShowError()
     }
     QSPMsgDlg dialog(this,
                      wxID_ANY,
-                     m_desc->GetBackgroundColour(),
-                     m_desc->GetForegroundColour(),
+                     m_desc->GetBackColor(),
+                     m_desc->GetFontColor(),
                      m_desc->GetTextFont(),
                      _("Error"),
                      wxMessage,
@@ -678,6 +693,7 @@ void QSPFrame::ReCreateGUI()
     menuBar->SetLabel(ID_VOLUME100, _("Initial volume\tAlt-6"));
     menuBar->SetLabel(ID_CHECKUPDATESONSTARTUP, _("Check for updates on startup"));
     menuBar->SetLabel(ID_TOGGLEWINMODE, _("Window / Fullscreen &mode\tAlt-Enter"));
+    menuBar->SetLabel(ID_SELECTRENDERER, _("HTML &renderer..."));
     menuBar->SetLabel(ID_SELECTLANG, _("Select &language...\tAlt-L"));
     menuBar->SetLabel(ID_CHECKUPDATES, _("Check for latest version"));
     menuBar->SetLabel(wxID_ABOUT, _("&About...\tCtrl-H"));
@@ -732,20 +748,20 @@ bool QSPFrame::ApplyFontName(const wxString& name)
 
 bool QSPFrame::ApplyFontColor(const wxColour& color)
 {
-    m_desc->SetForegroundColour(color);
-    m_objects->SetForegroundColour(color);
-    m_actions->SetForegroundColour(color);
-    m_vars->SetForegroundColour(color);
+    m_desc->GetWindow()->SetForegroundColour(color);
+    m_objects->GetWindow()->SetForegroundColour(color);
+    m_actions->GetWindow()->SetForegroundColour(color);
+    m_vars->GetWindow()->SetForegroundColour(color);
     m_input->SetForegroundColour(color);
     return true;
 }
 
 bool QSPFrame::ApplyBackColor(const wxColour& color)
 {
-    m_desc->SetBackgroundColour(color);
-    m_objects->SetBackgroundColour(color);
-    m_actions->SetBackgroundColour(color);
-    m_vars->SetBackgroundColour(color);
+    m_desc->GetWindow()->SetBackgroundColour(color);
+    m_objects->GetWindow()->SetBackgroundColour(color);
+    m_actions->GetWindow()->SetBackgroundColour(color);
+    m_vars->GetWindow()->SetBackgroundColour(color);
     m_input->SetBackgroundColour(color);
     m_imgView->SetBackgroundColour(color);
     return true;
@@ -1217,6 +1233,96 @@ void QSPFrame::OnSelectLang([[maybe_unused]] wxCommandEvent& event)
     if (m_transHelper->AskUserForLanguage()) ReCreateGUI();
 }
 
+void QSPFrame::OnSelectRenderer([[maybe_unused]] wxCommandEvent& event)
+{
+    std::vector<wxString> renderers(std::begin(m_renderers), std::end(m_renderers));
+    QSPRenderDlg dialog(this, renderers, m_toSmoothBackImage);
+    if (dialog.ShowModal() != wxID_OK) return;
+    renderers = dialog.GetRenderers();
+    for (size_t pane = 0; pane < RENDER_PANES; ++pane) SetRenderer(static_cast<RenderPane>(pane), renderers[pane]);
+    m_toSmoothBackImage = dialog.ToSmoothBackImage();
+    m_desc->SetBackImageSmoothing(m_toSmoothBackImage);
+}
+
+void QSPFrame::SetRenderer(const RenderPane pane, const wxString &renderer)
+{
+    const wxString name = GetAvailableRenderer(renderer);
+    wxString &current = m_renderers[static_cast<size_t>(pane)];
+    if (name == current) return;
+    current = name;
+
+    switch (pane)
+    {
+    case RenderPane::MainDesc:
+        ReplaceHtmlView(m_desc, name);
+        break;
+    case RenderPane::VarsDesc:
+        ReplaceHtmlView(m_vars, name);
+        break;
+    case RenderPane::Actions:
+        ReplaceListView(m_actions, ListBoxType::Extended, name);
+        break;
+    case RenderPane::Objects:
+        ReplaceListView(m_objects, ListBoxType::Normal, name);
+        break;
+    case RenderPane::Dialogs:
+        break; // the dialogs are created with it
+    }
+}
+
+void QSPFrame::ReplaceHtmlView(QSPHtmlView *&view, const wxString &renderer)
+{
+    QSPHtmlView *old = view;
+    QSPHtmlView *created = CreateHtmlView(this, old->GetWindow()->GetId(), renderer);
+    wxWindow *window = created->GetWindow();
+    window->SetBackgroundColour(old->GetBackColor());
+    window->SetForegroundColour(old->GetFontColor());
+    created->SetPathProvider(this);
+    created->SetTextFont(old->GetTextFont());
+    created->SetLinkColor(old->GetLinkColor());
+    created->SetIsHtml(old->IsHtml());
+    created->SetBackImageSmoothing(m_toSmoothBackImage);
+    created->LoadBackImage(old->GetBackImagePath());
+    created->SetText(old->GetText());
+
+    view = created;
+    ReplacePaneWindow(old->GetWindow(), window);
+}
+
+void QSPFrame::ReplaceListView(QSPListView *&view, const ListBoxType type, const wxString &renderer)
+{
+    QSPListView *old = view;
+    QSPListView *created = CreateListView(this, old->GetWindow()->GetId(), type, renderer);
+    wxWindow *window = created->GetWindow();
+    window->SetBackgroundColour(old->GetWindow()->GetBackgroundColour());
+    window->SetForegroundColour(old->GetWindow()->GetForegroundColour());
+    created->SetPathProvider(this);
+    created->SetTextFont(old->GetTextFont());
+    created->SetLinkColor(old->GetLinkColor());
+    created->SetIsHtml(old->IsHtml());
+    created->SetToShowNums(old->ToShowNums());
+    created->BeginItems();
+    for (size_t i = 0; i < old->GetDescs().GetCount(); ++i) created->AddItem(old->GetImages()[i], old->GetDescs()[i]);
+    created->EndItems();
+    created->RefreshUI();
+    created->SelectItem(old->GetSelectedItem());
+
+    view = created;
+    ReplacePaneWindow(old->GetWindow(), window);
+}
+
+void QSPFrame::ReplacePaneWindow(wxWindow *old, wxWindow *window)
+{
+    window->Enable(old->IsEnabled());
+    BindMouseClick(window);
+    const bool hadFocus = m_lastFocus && (m_lastFocus == old || old->IsDescendant(m_lastFocus));
+    wxWindowUpdateLocker noUpdates{this};
+    m_manager->GetPane(old).Window(window);
+    old->Destroy();
+    m_manager->Update();
+    if (hadFocus) window->SetFocus();
+}
+
 void QSPFrame::OnVolume(const wxCommandEvent& event)
 {
     int volume = 100;
@@ -1258,11 +1364,11 @@ void QSPFrame::OnToggleInput([[maybe_unused]] wxCommandEvent& event)
 
 void QSPFrame::OnToggleCaptions([[maybe_unused]] wxCommandEvent& event)
 {
-    const bool toShow = !m_manager->GetPane(m_objects).HasCaption();
+    const bool toShow = !m_manager->GetPane(m_objects->GetWindow()).HasCaption();
     const wxAuiPaneInfoArray& allPanes = m_manager->GetAllPanes();
     for (int i = static_cast<int>(allPanes.GetCount()) - 1; i >= 0; --i)
         allPanes.Item(i).CaptionVisible(toShow);
-    m_manager->GetPane(m_desc).CaptionVisible(false);
+    m_manager->GetPane(m_desc->GetWindow()).CaptionVisible(false);
     UpdateLayout();
 }
 
@@ -1311,10 +1417,10 @@ void QSPFrame::OnLinkClicked(wxHtmlLinkEvent& event)
             href.StartsWith("#")
         )
         {
-            if (event.GetId() == m_desc->GetId())
-                m_desc->LoadPage(href);
+            if (event.GetId() == m_desc->GetWindow()->GetId())
+                m_desc->ScrollToAnchor(href);
             else
-                m_vars->LoadPage(href);
+                m_vars->ScrollToAnchor(href);
         }
         else if (href.Upper().StartsWith("EXEC:"))
         {
@@ -1340,7 +1446,7 @@ void QSPFrame::OnLinkClicked(wxHtmlLinkEvent& event)
 
 void QSPFrame::OnObjectChange(const wxCommandEvent& event)
 {
-    m_objects->Update();
+    m_objects->GetWindow()->Update();
     wxThread::Sleep(10);
 
     if (!QSPSetSelObjectIndex(event.GetInt(), QSP_TRUE))
@@ -1349,7 +1455,7 @@ void QSPFrame::OnObjectChange(const wxCommandEvent& event)
 
 void QSPFrame::OnActionChange(const wxCommandEvent& event)
 {
-    m_actions->Update();
+    m_actions->GetWindow()->Update();
     wxThread::Sleep(10);
 
     if (!QSPSetSelActionIndex(event.GetInt(), QSP_TRUE))
@@ -1379,6 +1485,12 @@ void QSPFrame::OnInputTextEnter([[maybe_unused]] wxCommandEvent& event)
 {
     if (!QSPExecUserInput(QSP_TRUE))
         ShowError();
+}
+
+void QSPFrame::OnChildFocus(wxChildFocusEvent& event)
+{
+    event.Skip();
+    m_lastFocus = event.GetWindow();
 }
 
 void QSPFrame::OnKeyDown(wxKeyEvent& event)

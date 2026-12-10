@@ -120,6 +120,11 @@ if (QSP_VIDEO)
 	include(build_video/video_libs.cmake)
 endif()
 
+option(QSP_LITEHTML "Support the litehtml renderer for the HTML panes" ON)
+if (QSP_LITEHTML)
+	include(build_litehtml/litehtml.cmake)
+endif()
+
 configure_file(qspgui_legacy_config.h.cmakein qspgui_legacy_config.h @ONLY)
 
 set(AUDIO_THIRDPARTY_DIR "${CMAKE_CURRENT_SOURCE_DIR}/qspgui-legacy/sound/thirdparty")
@@ -168,13 +173,22 @@ set(QSPGUI_LEGACY_SOURCES
 	qspgui-legacy/imgcanvas.cpp
 	qspgui-legacy/inputbox.cpp
 	qspgui-legacy/inputdlg.cpp
+	qspgui-legacy/htmlview.cpp
 	qspgui-legacy/listbox.cpp
 	qspgui-legacy/msgdlg.cpp
+	qspgui-legacy/renderdlg.cpp
 	qspgui-legacy/textbox.cpp
 	qspgui-legacy/transhelper.cpp
 	qspgui-legacy/updateappdialog.cpp
 	qspgui-legacy/sound/sound_engine.c
 )
+if (QSP_LITEHTML)
+	list(APPEND QSPGUI_LEGACY_SOURCES
+			qspgui-legacy/lite/lite_container.cpp
+			qspgui-legacy/lite/lite_listbox.cpp
+			qspgui-legacy/lite/lite_view.cpp
+	)
+endif()
 if (QSP_VIDEO)
 	list(APPEND QSPGUI_LEGACY_SOURCES
 		qspgui-legacy/video/html_video.cpp
@@ -226,6 +240,10 @@ endif()
 target_compile_definitions(qspgui-legacy PRIVATE _UNICODE)
 target_include_directories(qspgui-legacy PRIVATE "${AUDIO_PATCHED_DIR}")
 target_link_libraries(qspgui-legacy PRIVATE qsp-legacy wxbase wxcore wxadv wxaui wxnet wxhtml)
+if (QSP_LITEHTML)
+	target_compile_definitions(qspgui-legacy PRIVATE QSP_LITEHTML=1)
+	target_link_libraries(qspgui-legacy PRIVATE litehtml)
+endif()
 if (QSP_VIDEO)
 	target_compile_definitions(qspgui-legacy PRIVATE QSP_VIDEO=1)
 	target_link_libraries(qspgui-legacy PRIVATE qsp_vpx qsp_nestegg opus)
